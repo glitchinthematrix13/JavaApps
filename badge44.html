@@ -1,0 +1,1528 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>44mm Badge Studio — A4 Print & PDF Generator (24-Up)</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- jsPDF for exact millimeter A4 PDF generation -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <!-- Google Font: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --a4-w: 210mm;
+      --a4-h: 297mm;
+      --badge-outer: 44mm;
+      --badge-inner: 32mm;
+    }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #f1f5f9;
+      color: #0f172a;
+      overflow-x: hidden;
+    }
+
+    /* Custom subtle scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+
+    /* Range slider polish */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: 6px;
+      border-radius: 999px;
+      background: #e2e8f0;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 16px;
+      width: 16px;
+      border-radius: 50%;
+      background: #2563eb;
+      margin-top: -5px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+      transition: transform 0.12s ease, background-color 0.12s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.12);
+      background: #1d4ed8;
+    }
+
+    /* A4 Sheet Base Geometry */
+    #a4-sheet {
+      width: 210mm;
+      height: 297mm;
+      background: #ffffff;
+      position: relative;
+      transform-origin: top center;
+      box-shadow: 0 20px 50px -12px rgba(15, 23, 42, 0.22), 0 0 0 1px rgba(15, 23, 42, 0.06);
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* 44mm Outer Badge Circle */
+    .badge-slot {
+      width: 44mm;
+      height: 44mm;
+      border-radius: 50%;
+      position: absolute;
+      overflow: hidden;
+      background-color: #f8fafc;
+      transition: box-shadow 0.15s ease;
+      touch-action: none;
+    }
+
+    /* 44mm Cut Line Ring */
+    .badge-cut-ring {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      border: 0.35mm solid #64748b;
+      pointer-events: none;
+      z-index: 20;
+    }
+
+    /* Active badge selection highlight (screen only) */
+    .badge-slot.is-selected .badge-cut-ring {
+      border: 0.65mm solid #2563eb;
+      box-shadow: inset 0 0 0 0.4mm rgba(37, 99, 235, 0.25);
+    }
+    .badge-slot.is-selected {
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.25);
+    }
+
+    /* Drag-over highlight */
+    .badge-slot.is-dragover {
+      background-color: #eff6ff;
+      box-shadow: 0 0 0 4px #3b82f6;
+    }
+
+    /* 32mm Inner Safe Zone Guide (concentric inside 44mm: 6mm bleed rim all around) */
+    .badge-safe-guide {
+      position: absolute;
+      width: 32mm;
+      height: 32mm;
+      top: 6mm;
+      left: 6mm;
+      border-radius: 50%;
+      border: 0.4mm dashed rgba(37, 99, 235, 0.85);
+      box-shadow: 0 0 0 6mm rgba(15, 23, 42, 0.14);
+      pointer-events: none;
+      z-index: 15;
+      transition: opacity 0.18s ease;
+    }
+
+    /* Crosshair center indicator inside 32mm guide */
+    .badge-crosshair {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 11px;
+      height: 11px;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      z-index: 16;
+      opacity: 0.45;
+    }
+
+    /* Print Preview Mode hides 32mm guides & UI overlays */
+    .print-preview-mode .badge-safe-guide,
+    .print-preview-mode .badge-crosshair,
+    .print-preview-mode .badge-ui-overlay {
+      opacity: 0 !important;
+      visibility: hidden !important;
+    }
+    .print-preview-mode .badge-slot {
+      background-color: #ffffff;
+      box-shadow: none !important;
+    }
+    .print-preview-mode .badge-slot .badge-cut-ring {
+      border: 0.25mm solid #94a3b8;
+      box-shadow: none !important;
+    }
+    .print-preview-mode.no-cut-border .badge-slot .badge-cut-ring {
+      border-color: transparent !important;
+    }
+
+    /* Native Browser @media print Support */
+    @media print {
+      @page {
+        size: A4 portrait;
+        margin: 0;
+      }
+      html, body {
+        width: 210mm;
+        height: 297mm;
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #ffffff !important;
+        overflow: hidden !important;
+      }
+      .no-print {
+        display: none !important;
+      }
+      #workspace-viewport {
+        padding: 0 !important;
+        margin: 0 !important;
+        overflow: visible !important;
+        display: block !important;
+        height: auto !important;
+        width: 210mm !important;
+      }
+      #a4-scale-wrapper {
+        width: 210mm !important;
+        height: 297mm !important;
+        margin: 0 !important;
+        transform: none !important;
+      }
+      #a4-sheet {
+        transform: none !important;
+        box-shadow: none !important;
+        width: 210mm !important;
+        height: 297mm !important;
+      }
+      .badge-safe-guide,
+      .badge-crosshair,
+      .badge-ui-overlay {
+        display: none !important;
+      }
+      .badge-slot {
+        background-color: #ffffff !important;
+        box-shadow: none !important;
+      }
+      .badge-slot .badge-cut-ring {
+        border: 0.2mm solid #94a3b8 !important;
+        box-shadow: none !important;
+      }
+      body.hide-cut-border-print .badge-slot .badge-cut-ring {
+        border: none !important;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Top Application Header -->
+  <header class="no-print bg-white border-b border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-40 shadow-sm">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-sm shrink-0">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="12" cy="12" r="9.5" />
+          <circle cx="12" cy="12" r="6.5" stroke-dasharray="2.5 2.5" />
+        </svg>
+      </div>
+      <div>
+        <div class="flex items-center gap-2">
+          <h1 class="text-base sm:text-lg font-bold text-slate-900 tracking-tight">44mm Badge Studio</h1>
+          <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200">
+            A4 • 24-Up (4×6)
+          </span>
+        </div>
+        <p class="text-xs text-slate-500">32mm safe face • 44mm outer cut circle • Print-ready PDF</p>
+      </div>
+    </div>
+
+    <!-- Top Action Controls -->
+    <div class="flex flex-wrap items-center gap-2">
+      <!-- Undo Button -->
+      <button id="btn-undo" type="button" disabled
+        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 transition disabled:opacity-40 disabled:pointer-events-none"
+        title="Undo last change (Ctrl+Z)">
+        <svg class="w-4 h-4 text-slate-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h10a5 5 0 015 5v2M3 10l5-5m-5 5l5 5" />
+        </svg>
+        <span>Undo</span>
+      </button>
+
+      <!-- Batch Upload Button -->
+      <button id="btn-batch-upload" type="button"
+        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-100 hover:bg-slate-200 text-slate-800 transition">
+        <svg class="w-4 h-4 text-slate-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+        </svg>
+        <span>Upload Images</span>
+      </button>
+
+      <!-- Design / Print Preview Toggle -->
+      <button id="btn-toggle-preview" type="button"
+        class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-medium bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 transition"
+        title="Toggle between Design View (with 32mm safe guides) and Print Preview (44mm circles only)">
+        <svg id="icon-eye-open" class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+        </svg>
+        <span id="label-preview-mode">Design View</span>
+      </button>
+
+      <!-- Browser Print Button -->
+      <button id="btn-browser-print" type="button"
+        class="hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-medium bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 transition"
+        title="Print directly via browser print dialog (set scale to 100%)">
+        <svg class="w-4 h-4 text-slate-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+        </svg>
+        <span>Print</span>
+      </button>
+
+      <!-- Primary Export PDF Button -->
+      <button id="btn-export-pdf" type="button"
+        class="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white shadow-sm transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+        </svg>
+        <span id="btn-export-label">Export A4 PDF</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Hidden File Inputs -->
+  <input id="file-input-single" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,image/*" class="hidden" />
+  <input id="file-input-batch" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml,image/*" multiple class="hidden" />
+
+  <!-- Main Workspace Area -->
+  <div class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+
+    <!-- Left / Bottom Inspector Sidebar -->
+    <aside class="no-print w-full lg:w-80 xl:w-96 bg-white border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col justify-between shrink-0 z-30 order-2 lg:order-1">
+      <div class="p-4 sm:p-5 space-y-4 overflow-y-auto max-h-[55vh] lg:max-h-[calc(100vh-65px)]">
+
+        <!-- Badge Slot Selector Pills (4 columns x 6 rows matching physical sheet) -->
+        <div>
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Select Badge Slot (24)</span>
+            <button id="btn-clear-all" type="button" class="text-xs font-medium text-rose-600 hover:text-rose-700 hover:underline">
+              Clear All
+            </button>
+          </div>
+          <div id="slot-selector-grid" class="grid grid-cols-6 gap-1">
+            <!-- Populated by JS -->
+          </div>
+        </div>
+
+        <hr class="border-slate-100" />
+
+        <!-- Active Badge Transform Controls -->
+        <div id="controls-panel" class="space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 id="active-slot-title" class="text-sm font-bold text-slate-900">Badge #1</h2>
+              <p id="active-slot-status" class="text-xs text-slate-500">Empty slot — drop or upload an image</p>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button id="btn-slot-upload" type="button"
+                class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 transition">
+                Upload
+              </button>
+              <button id="btn-slot-clear" type="button"
+                class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-600 hover:bg-rose-50 hover:text-rose-600 transition disabled:opacity-40 disabled:pointer-events-none">
+                Clear
+              </button>
+            </div>
+          </div>
+
+          <!-- Repeat / Duplicate Actions -->
+          <div class="bg-indigo-50/70 p-3 rounded-xl border border-indigo-200/80 space-y-2">
+            <span class="text-xs font-semibold text-indigo-950 block">Repeat Design</span>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button id="btn-repeat-next" type="button"
+                class="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white border border-indigo-200 hover:bg-indigo-600 hover:text-white hover:border-indigo-600 text-indigo-700 transition disabled:opacity-40 disabled:pointer-events-none"
+                title="Copy current badge (image, zoom, rotation & position) into the next slot">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7" />
+                </svg>
+                <span>Repeat to Next</span>
+              </button>
+              <button id="btn-repeat-all" type="button"
+                class="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white border border-indigo-200 hover:bg-indigo-600 hover:text-white hover:border-indigo-600 text-indigo-700 transition disabled:opacity-40 disabled:pointer-events-none"
+                title="Copy current badge into all 24 slots on the page">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                </svg>
+                <span>Fill All 24</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Scale / Zoom Control -->
+          <div class="bg-slate-50 p-3 rounded-xl border border-slate-200/80 space-y-2">
+            <div class="flex items-center justify-between">
+              <label for="slider-scale" class="text-xs font-semibold text-slate-700">Zoom / Scale</label>
+              <span id="val-scale" class="text-xs font-mono font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md">100%</span>
+            </div>
+            <input id="slider-scale" type="range" min="10" max="400" step="1" value="100" class="w-full" />
+            <div class="grid grid-cols-3 gap-1.5 pt-1">
+              <button id="btn-fit-32" type="button"
+                class="px-2 py-1.5 rounded-lg text-xs font-medium bg-white border border-slate-200 hover:border-blue-300 hover:bg-blue-50 text-slate-700 transition"
+                title="Fit whole image inside the 32mm badge front face">
+                Fit 32mm
+              </button>
+              <button id="btn-fill-44" type="button"
+                class="px-2 py-1.5 rounded-lg text-xs font-medium bg-white border border-slate-200 hover:border-blue-300 hover:bg-blue-50 text-slate-700 transition"
+                title="Fill entire 44mm cut circle edge-to-edge">
+                Fill 44mm
+              </button>
+              <button id="btn-reset-scale" type="button"
+                class="px-2 py-1.5 rounded-lg text-xs font-medium bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 transition">
+                100%
+              </button>
+            </div>
+          </div>
+
+          <!-- Rotation Control -->
+          <div class="bg-slate-50 p-3 rounded-xl border border-slate-200/80 space-y-2">
+            <div class="flex items-center justify-between">
+              <label for="slider-rotation" class="text-xs font-semibold text-slate-700">Rotation</label>
+              <span id="val-rotation" class="text-xs font-mono font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md">0°</span>
+            </div>
+            <input id="slider-rotation" type="range" min="-180" max="180" step="1" value="0" class="w-full" />
+            <div class="grid grid-cols-3 gap-1.5 pt-1">
+              <button id="btn-rot-ccw" type="button"
+                class="px-2 py-1.5 rounded-lg text-xs font-medium bg-white border border-slate-200 hover:border-blue-300 hover:bg-blue-50 text-slate-700 transition">
+                -90°
+              </button>
+              <button id="btn-rot-cw" type="button"
+                class="px-2 py-1.5 rounded-lg text-xs font-medium bg-white border border-slate-200 hover:border-blue-300 hover:bg-blue-50 text-slate-700 transition">
+                +90°
+              </button>
+              <button id="btn-rot-reset" type="button"
+                class="px-2 py-1.5 rounded-lg text-xs font-medium bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 transition">
+                0°
+              </button>
+            </div>
+          </div>
+
+          <!-- Position / Nudge Control -->
+          <div class="bg-slate-50 p-3 rounded-xl border border-slate-200/80 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold text-slate-700">Position & Alignment</span>
+              <span id="val-offset" class="text-xs font-mono text-slate-500">0.0, 0.0 mm</span>
+            </div>
+            <div class="flex items-center justify-between gap-2 pt-1">
+              <div class="flex items-center gap-1">
+                <button data-nudge="left" type="button" class="nudge-btn w-8 h-8 rounded-lg bg-white border border-slate-200 hover:bg-blue-50 hover:border-blue-300 flex items-center justify-center text-slate-700 font-bold" title="Nudge Left">←</button>
+                <button data-nudge="up" type="button" class="nudge-btn w-8 h-8 rounded-lg bg-white border border-slate-200 hover:bg-blue-50 hover:border-blue-300 flex items-center justify-center text-slate-700 font-bold" title="Nudge Up">↑</button>
+                <button data-nudge="down" type="button" class="nudge-btn w-8 h-8 rounded-lg bg-white border border-slate-200 hover:bg-blue-50 hover:border-blue-300 flex items-center justify-center text-slate-700 font-bold" title="Nudge Down">↓</button>
+                <button data-nudge="right" type="button" class="nudge-btn w-8 h-8 rounded-lg bg-white border border-slate-200 hover:bg-blue-50 hover:border-blue-300 flex items-center justify-center text-slate-700 font-bold" title="Nudge Right">→</button>
+              </div>
+              <button id="btn-center-pos" type="button"
+                class="px-3 h-8 rounded-lg text-xs font-medium bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 transition">
+                Center
+              </button>
+            </div>
+          </div>
+
+          <!-- PDF Export Options -->
+          <div class="bg-blue-50/60 p-3 rounded-xl border border-blue-200/80 space-y-2.5">
+            <span class="text-xs font-semibold text-slate-800 block">PDF Cut-Line Option</span>
+            <label class="flex items-start gap-2.5 cursor-pointer">
+              <input id="chk-cut-border" type="checkbox" checked
+                class="mt-0.5 w-4 h-4 rounded text-blue-600 border-slate-300 focus:ring-blue-500" />
+              <span class="text-xs text-slate-700 leading-relaxed">
+                Include thin <strong>44mm outer cut circle</strong> on PDF
+                <span class="block text-[11px] text-slate-500 mt-0.5">32mm inner guides & labels are always stripped from the PDF.</span>
+              </span>
+            </label>
+          </div>
+
+          <!-- Template Legend -->
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2 text-xs text-slate-600">
+            <div class="font-semibold text-slate-800">Template Guide (24-Up Grid)</div>
+            <div class="flex items-center gap-2">
+              <span class="w-3.5 h-3.5 rounded-full border-2 border-dashed border-blue-600 inline-block shrink-0"></span>
+              <span><strong>32mm Inner Circle:</strong> Visible front face of the badge.</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="w-3.5 h-3.5 rounded-full border-2 border-slate-500 inline-block shrink-0"></span>
+              <span><strong>44mm Outer Circle:</strong> Cut line & wrap-around bleed edge.</span>
+            </div>
+            <div class="pt-1 text-[11px] text-slate-500 border-t border-slate-200/70">
+              <strong>Print Tip:</strong> Print the exported A4 PDF at <strong>100% / Actual Size</strong> (disable "Fit to Page") for exact 44mm circles.
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Center A4 Canvas Viewport -->
+    <main id="workspace-viewport" class="flex-1 bg-slate-200/80 overflow-auto flex flex-col items-center justify-start p-4 sm:p-8 order-1 lg:order-2 relative">
+
+      <!-- Subtle Floating Zoom / Info Pill -->
+      <div class="no-print mb-3 flex items-center gap-2 bg-white/90 backdrop-blur px-3 py-1.5 rounded-full shadow-sm border border-slate-200/90 text-xs text-slate-600">
+        <span class="font-semibold text-slate-800">A4 Sheet (210 × 297 mm • 24 Badges)</span>
+        <span class="text-slate-300">|</span>
+        <span>Drag to pan • Wheel to zoom • Ctrl+Z to undo</span>
+      </div>
+
+      <!-- Wrapper sized dynamically to match scaled A4 sheet -->
+      <div id="a4-scale-wrapper" class="relative flex justify-center">
+        <!-- Exact 210mm x 297mm A4 Printable Page -->
+        <div id="a4-sheet" aria-label="A4 Badge Layout Sheet">
+          <!-- 24 Badge Circles (44mm diameter each) injected here by JS -->
+        </div>
+      </div>
+    </main>
+
+  </div>
+
+  <!-- Non-blocking Toast Notification Box -->
+  <div id="toast-container" class="no-print fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    /**
+     * 44mm Badge Studio — Precision A4 Layout (24-Up) & High-DPI PDF Generator
+     *
+     * Physical Geometry Specifications (in millimeters):
+     * - Page Size: A4 Portrait = 210mm (W) x 297mm (H)
+     * - Grid: 4 Columns x 6 Rows = 24 Badges (maximum orthogonal fit for 44mm circles on A4)
+     * - Outer Cut Diameter: 44mm (Radius = 22mm)
+     * - Inner Safe Face Diameter: 32mm (Radius = 16mm; 6mm bleed rim all around)
+     * - Horizontal Spacing:
+     *     Total badge width = 4 * 44mm = 176mm
+     *     Remaining horizontal space = 210mm - 176mm = 34mm
+     *     Even left, center gaps, right margins = 34mm / 5 = 6.8mm each
+     * - Vertical Spacing:
+     *     Total badge height = 6 * 44mm = 264mm
+     *     Remaining vertical space = 297mm - 264mm = 33mm
+     *     Even top, row gaps, bottom margins = 33mm / 7 = 4.7143mm each
+     */
+
+    (function () {
+      'use strict';
+
+      // --- Physical Constants (mm) ---
+      const A4_WIDTH_MM = 210;
+      const A4_HEIGHT_MM = 297;
+      const BADGE_OUTER_MM = 44;
+      const BADGE_INNER_MM = 32;
+      const COLS = 4;
+      const ROWS = 6;
+      const TOTAL_SLOTS = COLS * ROWS; // 24 badges per A4 page
+
+      const MARGIN_X_MM = (A4_WIDTH_MM - COLS * BADGE_OUTER_MM) / (COLS + 1); // 6.8 mm
+      const MARGIN_Y_MM = (A4_HEIGHT_MM - ROWS * BADGE_OUTER_MM) / (ROWS + 1); // 4.7143 mm
+
+      // Offscreen export resolution per 44mm badge (~375 DPI for ultra-crisp print)
+      const EXPORT_PX = 650;
+      const MAX_HISTORY = 40;
+
+      // --- Application State ---
+      const slots = Array.from({ length: TOTAL_SLOTS }, (_, index) => {
+        const col = index % COLS;
+        const row = Math.floor(index / COLS);
+        return {
+          index,
+          col,
+          row,
+          xMm: MARGIN_X_MM + col * (BADGE_OUTER_MM + MARGIN_X_MM),
+          yMm: MARGIN_Y_MM + row * (BADGE_OUTER_MM + MARGIN_Y_MM),
+          image: null,        // HTMLImageElement
+          fileName: '',
+          naturalWidth: 0,
+          naturalHeight: 0,
+          offsetXMm: 0,       // Pan X in mm
+          offsetYMm: 0,       // Pan Y in mm
+          scale: 1,           // 1.0 = base scale where image covers 44mm box
+          rotation: 0         // Degrees (-180 to 180)
+        };
+      });
+
+      let activeSlotIndex = 0;
+      let pendingUploadSlotIndex = 0;
+      let isPrintPreview = false;
+      let includeCutBorder = true;
+
+      // Undo Stack
+      const undoStack = [];
+
+      // Pointer drag state
+      let dragState = {
+        isDragging: false,
+        slotIndex: null,
+        startClientX: 0,
+        startClientY: 0,
+        startOffsetXMm: 0,
+        startOffsetYMm: 0,
+        moved: false,
+        historySaved: false
+      };
+
+      // --- DOM References ---
+      const a4Sheet = document.getElementById('a4-sheet');
+      const a4ScaleWrapper = document.getElementById('a4-scale-wrapper');
+      const workspaceViewport = document.getElementById('workspace-viewport');
+      const slotSelectorGrid = document.getElementById('slot-selector-grid');
+
+      const fileInputSingle = document.getElementById('file-input-single');
+      const fileInputBatch = document.getElementById('file-input-batch');
+
+      const btnUndo = document.getElementById('btn-undo');
+      const btnRepeatNext = document.getElementById('btn-repeat-next');
+      const btnRepeatAll = document.getElementById('btn-repeat-all');
+
+      const activeSlotTitle = document.getElementById('active-slot-title');
+      const activeSlotStatus = document.getElementById('active-slot-status');
+      const btnSlotUpload = document.getElementById('btn-slot-upload');
+      const btnSlotClear = document.getElementById('btn-slot-clear');
+      const btnClearAll = document.getElementById('btn-clear-all');
+      const btnBatchUpload = document.getElementById('btn-batch-upload');
+
+      const sliderScale = document.getElementById('slider-scale');
+      const valScale = document.getElementById('val-scale');
+      const btnFit32 = document.getElementById('btn-fit-32');
+      const btnFill44 = document.getElementById('btn-fill-44');
+      const btnResetScale = document.getElementById('btn-reset-scale');
+
+      const sliderRotation = document.getElementById('slider-rotation');
+      const valRotation = document.getElementById('val-rotation');
+      const btnRotCcw = document.getElementById('btn-rot-ccw');
+      const btnRotCw = document.getElementById('btn-rot-cw');
+      const btnRotReset = document.getElementById('btn-rot-reset');
+
+      const valOffset = document.getElementById('val-offset');
+      const btnCenterPos = document.getElementById('btn-center-pos');
+      const nudgeButtons = document.querySelectorAll('.nudge-btn');
+
+      const chkCutBorder = document.getElementById('chk-cut-border');
+      const btnTogglePreview = document.getElementById('btn-toggle-preview');
+      const labelPreviewMode = document.getElementById('label-preview-mode');
+      const btnBrowserPrint = document.getElementById('btn-browser-print');
+      const btnExportPdf = document.getElementById('btn-export-pdf');
+      const btnExportLabel = document.getElementById('btn-export-label');
+      const toastContainer = document.getElementById('toast-container');
+
+      // --- Undo History Management ---
+      function cloneSlotData(slot) {
+        return {
+          image: slot.image,
+          fileName: slot.fileName,
+          naturalWidth: slot.naturalWidth,
+          naturalHeight: slot.naturalHeight,
+          offsetXMm: slot.offsetXMm,
+          offsetYMm: slot.offsetYMm,
+          scale: slot.scale,
+          rotation: slot.rotation
+        };
+      }
+
+      function saveUndoState() {
+        const snapshot = {
+          activeSlotIndex,
+          slots: slots.map(cloneSlotData)
+        };
+        undoStack.push(snapshot);
+        if (undoStack.length > MAX_HISTORY) {
+          undoStack.shift();
+        }
+        updateUndoButton();
+      }
+
+      function updateUndoButton() {
+        btnUndo.disabled = undoStack.length === 0;
+      }
+
+      function performUndo() {
+        if (undoStack.length === 0) return;
+        const previous = undoStack.pop();
+        previous.slots.forEach((saved, idx) => {
+          Object.assign(slots[idx], saved);
+          renderSlot(idx);
+        });
+        activeSlotIndex = previous.activeSlotIndex;
+        slots.forEach((_, idx) => renderSlot(idx));
+        syncSidebarUI();
+        updateUndoButton();
+        showToast('Undid last change');
+      }
+
+      btnUndo.addEventListener('click', performUndo);
+
+      // --- Copy / Repeat Logic ---
+      function copySlotState(sourceSlot, targetSlot) {
+        targetSlot.image = sourceSlot.image;
+        targetSlot.fileName = sourceSlot.fileName;
+        targetSlot.naturalWidth = sourceSlot.naturalWidth;
+        targetSlot.naturalHeight = sourceSlot.naturalHeight;
+        targetSlot.offsetXMm = sourceSlot.offsetXMm;
+        targetSlot.offsetYMm = sourceSlot.offsetYMm;
+        targetSlot.scale = sourceSlot.scale;
+        targetSlot.rotation = sourceSlot.rotation;
+      }
+
+      btnRepeatNext.addEventListener('click', () => {
+        const current = slots[activeSlotIndex];
+        if (!current.image) return;
+
+        saveUndoState();
+        const nextIndex = (activeSlotIndex + 1) % TOTAL_SLOTS;
+        copySlotState(current, slots[nextIndex]);
+        selectSlot(nextIndex);
+        showToast(`Repeated Badge #${current.index + 1} → #${nextIndex + 1}`, 'success');
+      });
+
+      btnRepeatAll.addEventListener('click', () => {
+        const current = slots[activeSlotIndex];
+        if (!current.image) return;
+
+        saveUndoState();
+        slots.forEach((slot, idx) => {
+          if (idx !== activeSlotIndex) {
+            copySlotState(current, slot);
+          }
+          renderSlot(idx);
+        });
+        syncSidebarUI();
+        showToast(`Filled all ${TOTAL_SLOTS} badges with Badge #${activeSlotIndex + 1}`, 'success');
+      });
+
+      // --- Utility: Toast Message Box ---
+      function showToast(message, type = 'info') {
+        const el = document.createElement('div');
+        const colors = {
+          info: 'bg-slate-900 text-white border-slate-700',
+          success: 'bg-emerald-700 text-white border-emerald-600',
+          error: 'bg-rose-700 text-white border-rose-600'
+        };
+        el.className = `pointer-events-auto px-4 py-2.5 rounded-xl text-xs sm:text-sm font-medium shadow-lg border transition-all duration-200 transform translate-y-2 opacity-0 ${colors[type] || colors.info}`;
+        el.textContent = message;
+        toastContainer.appendChild(el);
+
+        requestAnimationFrame(() => {
+          el.classList.remove('translate-y-2', 'opacity-0');
+        });
+
+        setTimeout(() => {
+          el.classList.add('translate-y-2', 'opacity-0');
+          setTimeout(() => el.remove(), 220);
+        }, 2800);
+      }
+
+      // --- Measure exact mm-to-px ratio of the rendered A4 sheet ---
+      function getMmToPxScale() {
+        const rect = a4Sheet.getBoundingClientRect();
+        return rect.width / A4_WIDTH_MM;
+      }
+
+      // --- Build the 24 Badge DOM Elements on the A4 Sheet ---
+      function buildA4Slots() {
+        a4Sheet.innerHTML = '';
+
+        slots.forEach((slot) => {
+          const slotEl = document.createElement('div');
+          slotEl.className = 'badge-slot group cursor-pointer';
+          slotEl.dataset.index = slot.index;
+          slotEl.style.left = `${slot.xMm}mm`;
+          slotEl.style.top = `${slot.yMm}mm`;
+
+          // Artwork layer
+          const imgEl = document.createElement('img');
+          imgEl.className = 'badge-artwork hidden pointer-events-none select-none max-w-none';
+          imgEl.alt = `Badge ${slot.index + 1} artwork`;
+          imgEl.draggable = false;
+          imgEl.style.position = 'absolute';
+          imgEl.style.left = '50%';
+          imgEl.style.top = '50%';
+          imgEl.style.transformOrigin = 'center center';
+          slotEl.appendChild(imgEl);
+
+          // 32mm Inner Safe Zone Guide (Design View Only)
+          const safeGuide = document.createElement('div');
+          safeGuide.className = 'badge-safe-guide';
+          slotEl.appendChild(safeGuide);
+
+          // Center Crosshair (Design View Only)
+          const crosshair = document.createElement('div');
+          crosshair.className = 'badge-crosshair';
+          crosshair.innerHTML = `
+            <svg viewBox="0 0 16 16" class="w-full h-full stroke-blue-600" stroke-width="1.2">
+              <line x1="8" y1="0" x2="8" y2="16" />
+              <line x1="0" y1="8" x2="16" y2="8" />
+            </svg>
+          `;
+          slotEl.appendChild(crosshair);
+
+          // Empty Slot Dropzone UI Overlay (Design View Only)
+          const overlay = document.createElement('div');
+          overlay.className = 'badge-ui-overlay absolute inset-0 flex flex-col items-center justify-center text-center p-2 z-10 pointer-events-none';
+          overlay.innerHTML = `
+            <span class="px-1.5 py-0.2 rounded-full text-[9px] font-bold uppercase tracking-wider bg-white/90 text-slate-600 border border-slate-200 shadow-xs mb-0.5">
+              #${slot.index + 1}
+            </span>
+            <div class="empty-prompt flex flex-col items-center">
+              <svg class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+              </svg>
+              <span class="text-[9px] font-semibold text-slate-500">Drop / Click</span>
+            </div>
+          `;
+          slotEl.appendChild(overlay);
+
+          // 44mm Outer Cut Circle Ring
+          const cutRing = document.createElement('div');
+          cutRing.className = 'badge-cut-ring';
+          slotEl.appendChild(cutRing);
+
+          // Attach interactive events to this badge circle
+          attachSlotEvents(slotEl, slot.index);
+          a4Sheet.appendChild(slotEl);
+        });
+      }
+
+      // --- Build Quick Slot Selector Pills in Sidebar ---
+      function buildSlotSelectorPills() {
+        slotSelectorGrid.innerHTML = '';
+        slots.forEach((slot) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.dataset.index = slot.index;
+          btn.className = 'slot-pill py-1.5 rounded-lg text-[11px] font-bold border transition flex flex-col items-center justify-center gap-0.5';
+          btn.innerHTML = `
+            <span>#${slot.index + 1}</span>
+            <span class="slot-dot w-1.5 h-1.5 rounded-full bg-slate-300"></span>
+          `;
+          btn.addEventListener('click', () => {
+            selectSlot(slot.index);
+          });
+          slotSelectorGrid.appendChild(btn);
+        });
+      }
+
+      // --- Compute Base Image Dimensions in mm so scale=1 covers 44mm nicely ---
+      function getBaseSizeMm(slot) {
+        if (!slot.naturalWidth || !slot.naturalHeight) {
+          return { widthMm: BADGE_OUTER_MM, heightMm: BADGE_OUTER_MM };
+        }
+        const aspect = slot.naturalWidth / slot.naturalHeight;
+        if (aspect >= 1) {
+          return {
+            widthMm: BADGE_OUTER_MM * aspect,
+            heightMm: BADGE_OUTER_MM
+          };
+        } else {
+          return {
+            widthMm: BADGE_OUTER_MM,
+            heightMm: BADGE_OUTER_MM / aspect
+          };
+        }
+      }
+
+      // --- Update Visual Rendering of a Single Badge Slot ---
+      function renderSlot(index) {
+        const slot = slots[index];
+        const slotEl = a4Sheet.querySelector(`.badge-slot[data-index="${index}"]`);
+        if (!slotEl) return;
+
+        const imgEl = slotEl.querySelector('.badge-artwork');
+        const emptyPrompt = slotEl.querySelector('.empty-prompt');
+
+        if (slot.image) {
+          const base = getBaseSizeMm(slot);
+          imgEl.src = slot.image.src;
+          imgEl.style.width = `${base.widthMm}mm`;
+          imgEl.style.height = `${base.heightMm}mm`;
+          imgEl.style.transform = `translate(-50%, -50%) translate(${slot.offsetXMm}mm, ${slot.offsetYMm}mm) rotate(${slot.rotation}deg) scale(${slot.scale})`;
+          imgEl.classList.remove('hidden');
+          emptyPrompt.classList.add('hidden');
+          slotEl.style.cursor = 'grab';
+        } else {
+          imgEl.classList.add('hidden');
+          imgEl.removeAttribute('src');
+          emptyPrompt.classList.remove('hidden');
+          slotEl.style.cursor = 'pointer';
+        }
+
+        if (index === activeSlotIndex) {
+          slotEl.classList.add('is-selected');
+        } else {
+          slotEl.classList.remove('is-selected');
+        }
+      }
+
+      // --- Sync Sidebar Controls & Slot Pills with Active Slot ---
+      function syncSidebarUI() {
+        const slot = slots[activeSlotIndex];
+        const hasImage = Boolean(slot.image);
+
+        // Update pills
+        const pills = slotSelectorGrid.querySelectorAll('.slot-pill');
+        pills.forEach((pill, idx) => {
+          const isSelected = idx === activeSlotIndex;
+          const slotHasImg = Boolean(slots[idx].image);
+          const dot = pill.querySelector('.slot-dot');
+
+          pill.className = `slot-pill py-1.5 rounded-lg text-[11px] font-bold border transition flex flex-col items-center justify-center gap-0.5 ${
+            isSelected
+              ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+              : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+          }`;
+
+          dot.className = `slot-dot w-1.5 h-1.5 rounded-full ${
+            isSelected
+              ? (slotHasImg ? 'bg-white' : 'bg-blue-300')
+              : (slotHasImg ? 'bg-emerald-500' : 'bg-slate-300')
+          }`;
+        });
+
+        // Header info
+        activeSlotTitle.textContent = `Badge #${activeSlotIndex + 1}`;
+        if (hasImage) {
+          const shortName = slot.fileName.length > 26
+            ? slot.fileName.slice(0, 23) + '...'
+            : slot.fileName;
+          activeSlotStatus.textContent = `${shortName} (${slot.naturalWidth}×${slot.naturalHeight})`;
+          btnSlotUpload.textContent = 'Replace';
+          btnSlotClear.disabled = false;
+          btnRepeatNext.disabled = false;
+          btnRepeatAll.disabled = false;
+        } else {
+          activeSlotStatus.textContent = 'Empty slot — drop or upload an image';
+          btnSlotUpload.textContent = 'Upload';
+          btnSlotClear.disabled = true;
+          btnRepeatNext.disabled = true;
+          btnRepeatAll.disabled = true;
+        }
+
+        // Sliders & readouts
+        const pct = Math.round(slot.scale * 100);
+        sliderScale.value = Math.min(400, Math.max(10, pct));
+        valScale.textContent = `${pct}%`;
+
+        sliderRotation.value = slot.rotation;
+        valRotation.textContent = `${slot.rotation}°`;
+
+        valOffset.textContent = `${slot.offsetXMm.toFixed(1)}, ${slot.offsetYMm.toFixed(1)} mm`;
+      }
+
+      // --- Select Active Slot ---
+      function selectSlot(index) {
+        activeSlotIndex = index;
+        slots.forEach((_, idx) => renderSlot(idx));
+        syncSidebarUI();
+      }
+
+      // --- Load an Image File into a Specific Slot ---
+      function loadImageIntoSlot(file, index, recordUndo = true) {
+        if (!file || !file.type.startsWith('image/')) {
+          showToast('Please select a valid image file (PNG, JPG, WEBP, SVG).', 'error');
+          return;
+        }
+
+        const reader = new FileReader();
+        reader.onload = function (evt) {
+          const img = new Image();
+          img.onload = function () {
+            if (recordUndo) saveUndoState();
+            const slot = slots[index];
+            slot.image = img;
+            slot.fileName = file.name;
+            slot.naturalWidth = img.naturalWidth || 1000;
+            slot.naturalHeight = img.naturalHeight || 1000;
+            slot.offsetXMm = 0;
+            slot.offsetYMm = 0;
+            slot.scale = 1;
+            slot.rotation = 0;
+
+            selectSlot(index);
+            showToast(`Loaded "${file.name}" into Badge #${index + 1}`, 'success');
+          };
+          img.onerror = function () {
+            showToast('Could not decode image file.', 'error');
+          };
+          img.src = evt.target.result;
+        };
+        reader.readAsDataURL(file);
+      }
+
+      // --- Load Multiple Dropped/Selected Files Across Empty Slots ---
+      function handleMultipleFiles(fileList, startIndex = 0) {
+        const files = Array.from(fileList).filter((f) => f.type.startsWith('image/'));
+        if (files.length === 0) {
+          showToast('No supported image files found.', 'error');
+          return;
+        }
+
+        if (files.length === 1) {
+          loadImageIntoSlot(files[0], startIndex, true);
+          return;
+        }
+
+        saveUndoState();
+
+        let assignedCount = 0;
+        let searchIdx = startIndex;
+        const usedTargets = new Set();
+
+        for (let i = 0; i < files.length && assignedCount < TOTAL_SLOTS; i++) {
+          let targetIdx = -1;
+          for (let offset = 0; offset < TOTAL_SLOTS; offset++) {
+            const candidate = (searchIdx + offset) % TOTAL_SLOTS;
+            if (!slots[candidate].image && !usedTargets.has(candidate)) {
+              targetIdx = candidate;
+              break;
+            }
+          }
+          if (targetIdx === -1) {
+            targetIdx = (startIndex + i) % TOTAL_SLOTS;
+          }
+
+          usedTargets.add(targetIdx);
+          loadImageIntoSlot(files[i], targetIdx, false);
+          searchIdx = (targetIdx + 1) % TOTAL_SLOTS;
+          assignedCount++;
+        }
+      }
+
+      // --- Attach Drag/Drop, Pan, Wheel, and Click Events to Each Badge ---
+      function attachSlotEvents(slotEl, index) {
+        slotEl.addEventListener('pointerdown', (e) => {
+          if (e.button !== 0 && e.pointerType === 'mouse') return;
+          selectSlot(index);
+
+          const slot = slots[index];
+          dragState = {
+            isDragging: true,
+            slotIndex: index,
+            startClientX: e.clientX,
+            startClientY: e.clientY,
+            startOffsetXMm: slot.offsetXMm,
+            startOffsetYMm: slot.offsetYMm,
+            moved: false,
+            historySaved: false
+          };
+
+          if (slot.image) {
+            slotEl.style.cursor = 'grabbing';
+          }
+          slotEl.setPointerCapture(e.pointerId);
+        });
+
+        slotEl.addEventListener('pointermove', (e) => {
+          if (!dragState.isDragging || dragState.slotIndex !== index) return;
+
+          const dxPx = e.clientX - dragState.startClientX;
+          const dyPx = e.clientY - dragState.startClientY;
+
+          if (Math.abs(dxPx) > 3 || Math.abs(dyPx) > 3) {
+            dragState.moved = true;
+          }
+
+          const slot = slots[index];
+          if (!slot.image || !dragState.moved) return;
+
+          if (!dragState.historySaved) {
+            saveUndoState();
+            dragState.historySaved = true;
+          }
+
+          const pxPerMm = getMmToPxScale();
+          if (pxPerMm > 0) {
+            slot.offsetXMm = dragState.startOffsetXMm + dxPx / pxPerMm;
+            slot.offsetYMm = dragState.startOffsetYMm + dyPx / pxPerMm;
+            renderSlot(index);
+            syncSidebarUI();
+          }
+        });
+
+        slotEl.addEventListener('pointerup', () => {
+          if (dragState.isDragging && dragState.slotIndex === index) {
+            const wasMoved = dragState.moved;
+            dragState.isDragging = false;
+            dragState.slotIndex = null;
+
+            const slot = slots[index];
+            slotEl.style.cursor = slot.image ? 'grab' : 'pointer';
+
+            if (!wasMoved && !slot.image) {
+              pendingUploadSlotIndex = index;
+              fileInputSingle.value = '';
+              fileInputSingle.click();
+            }
+          }
+        });
+
+        slotEl.addEventListener('pointercancel', () => {
+          dragState.isDragging = false;
+          dragState.slotIndex = null;
+        });
+
+        // Mouse wheel zoom with debounced undo snapshot
+        let wheelUndoTimer = null;
+        slotEl.addEventListener('wheel', (e) => {
+          const slot = slots[index];
+          if (!slot.image) return;
+          e.preventDefault();
+          selectSlot(index);
+
+          if (!wheelUndoTimer) {
+            saveUndoState();
+          }
+          clearTimeout(wheelUndoTimer);
+          wheelUndoTimer = setTimeout(() => {
+            wheelUndoTimer = null;
+          }, 500);
+
+          const zoomFactor = e.deltaY < 0 ? 1.06 : 0.94;
+          slot.scale = Math.min(4.0, Math.max(0.1, slot.scale * zoomFactor));
+          renderSlot(index);
+          syncSidebarUI();
+        }, { passive: false });
+
+        slotEl.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          slotEl.classList.add('is-dragover');
+        });
+
+        slotEl.addEventListener('dragleave', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          slotEl.classList.remove('is-dragover');
+        });
+
+        slotEl.addEventListener('drop', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          slotEl.classList.remove('is-dragover');
+
+          if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+            handleMultipleFiles(e.dataTransfer.files, index);
+          }
+        });
+      }
+
+      // --- Allow Dropping Files Anywhere on the A4 Workspace ---
+      workspaceViewport.addEventListener('dragover', (e) => {
+        e.preventDefault();
+      });
+
+      workspaceViewport.addEventListener('drop', (e) => {
+        e.preventDefault();
+        if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+          handleMultipleFiles(e.dataTransfer.files, activeSlotIndex);
+        }
+      });
+
+      // --- Responsive A4 Sheet Viewport Scaling ---
+      function fitA4SheetToViewport() {
+        a4Sheet.style.transform = 'none';
+        const naturalWidth = a4Sheet.offsetWidth;
+        const naturalHeight = a4Sheet.offsetHeight;
+
+        const availWidth = workspaceViewport.clientWidth - 32;
+        const availHeight = workspaceViewport.clientHeight - 64;
+
+        let scale = Math.min(availWidth / naturalWidth, availHeight / naturalHeight);
+        if (window.innerWidth < 1024) {
+          scale = Math.min(1, availWidth / naturalWidth);
+        } else {
+          scale = Math.min(1.15, Math.max(0.35, scale));
+        }
+
+        a4Sheet.style.transform = `scale(${scale})`;
+        a4ScaleWrapper.style.width = `${naturalWidth * scale}px`;
+        a4ScaleWrapper.style.height = `${naturalHeight * scale}px`;
+      }
+
+      window.addEventListener('resize', fitA4SheetToViewport);
+
+      // --- Sidebar & Header Control Bindings ---
+      fileInputSingle.addEventListener('change', (e) => {
+        if (e.target.files && e.target.files[0]) {
+          loadImageIntoSlot(e.target.files[0], pendingUploadSlotIndex, true);
+        }
+      });
+
+      fileInputBatch.addEventListener('change', (e) => {
+        if (e.target.files && e.target.files.length > 0) {
+          handleMultipleFiles(e.target.files, 0);
+        }
+      });
+
+      btnBatchUpload.addEventListener('click', () => {
+        fileInputBatch.value = '';
+        fileInputBatch.click();
+      });
+
+      btnSlotUpload.addEventListener('click', () => {
+        pendingUploadSlotIndex = activeSlotIndex;
+        fileInputSingle.value = '';
+        fileInputSingle.click();
+      });
+
+      btnSlotClear.addEventListener('click', () => {
+        const slot = slots[activeSlotIndex];
+        if (!slot.image) return;
+        saveUndoState();
+        slot.image = null;
+        slot.fileName = '';
+        slot.offsetXMm = 0;
+        slot.offsetYMm = 0;
+        slot.scale = 1;
+        slot.rotation = 0;
+        renderSlot(activeSlotIndex);
+        syncSidebarUI();
+        showToast(`Cleared Badge #${activeSlotIndex + 1}`);
+      });
+
+      btnClearAll.addEventListener('click', () => {
+        if (!slots.some((s) => s.image)) return;
+        saveUndoState();
+        slots.forEach((slot, idx) => {
+          slot.image = null;
+          slot.fileName = '';
+          slot.offsetXMm = 0;
+          slot.offsetYMm = 0;
+          slot.scale = 1;
+          slot.rotation = 0;
+          renderSlot(idx);
+        });
+        syncSidebarUI();
+        showToast(`Cleared all ${TOTAL_SLOTS} badge slots`);
+      });
+
+      // Scale slider & presets
+      let sliderScaleUndoSaved = false;
+      sliderScale.addEventListener('pointerdown', () => {
+        sliderScaleUndoSaved = false;
+      });
+      sliderScale.addEventListener('input', (e) => {
+        const slot = slots[activeSlotIndex];
+        if (!sliderScaleUndoSaved && slot.image) {
+          saveUndoState();
+          sliderScaleUndoSaved = true;
+        }
+        slot.scale = Number(e.target.value) / 100;
+        renderSlot(activeSlotIndex);
+        syncSidebarUI();
+      });
+
+      // Fit whole image inside the 32mm safe face diameter
+      btnFit32.addEventListener('click', () => {
+        const slot = slots[activeSlotIndex];
+        if (!slot.image) return;
+        saveUndoState();
+        const base = getBaseSizeMm(slot);
+        const maxDim = Math.max(base.widthMm, base.heightMm);
+        slot.scale = Number((BADGE_INNER_MM / maxDim).toFixed(3));
+        slot.offsetXMm = 0;
+        slot.offsetYMm = 0;
+        renderSlot(activeSlotIndex);
+        syncSidebarUI();
+      });
+
+      // Fill entire 44mm outer circle edge-to-edge
+      btnFill44.addEventListener('click', () => {
+        const slot = slots[activeSlotIndex];
+        if (!slot.image) return;
+        saveUndoState();
+        slot.scale = 1.0;
+        slot.offsetXMm = 0;
+        slot.offsetYMm = 0;
+        renderSlot(activeSlotIndex);
+        syncSidebarUI();
+      });
+
+      btnResetScale.addEventListener('click', () => {
+        const slot = slots[activeSlotIndex];
+        if (!slot.image) return;
+        saveUndoState();
+        slot.scale = 1.0;
+        renderSlot(activeSlotIndex);
+        syncSidebarUI();
+      });
+
+      // Rotation slider & presets
+      let sliderRotUndoSaved = false;
+      sliderRotation.addEventListener('pointerdown', () => {
+        sliderRotUndoSaved = false;
+      });
+      sliderRotation.addEventListener('input', (e) => {
+        const slot = slots[activeSlotIndex];
+        if (!sliderRotUndoSaved && slot.image) {
+          saveUndoState();
+          sliderRotUndoSaved = true;
+        }
+        slot.rotation = Number(e.target.value);
+        renderSlot(activeSlotIndex);
+        syncSidebarUI();
+      });
+
+      btnRotCcw.addEventListener('click', () => {
+        const slot = slots[activeSlotIndex];
+        if (!slot.image) return;
+        saveUndoState();
+        let next = slot.rotation - 90;
+        if (next < -180) next += 360;
+        slot.rotation = next;
+        renderSlot(activeSlotIndex);
+        syncSidebarUI();
+      });
+
+      btnRotCw.addEventListener('click', () => {
+        const slot = slots[activeSlotIndex];
+        if (!slot.image) return;
+        saveUndoState();
+        let next = slot.rotation + 90;
+        if (next > 180) next -= 360;
+        slot.rotation = next;
+        renderSlot(activeSlotIndex);
+        syncSidebarUI();
+      });
+
+      btnRotReset.addEventListener('click', () => {
+        const slot = slots[activeSlotIndex];
+        if (!slot.image) return;
+        saveUndoState();
+        slot.rotation = 0;
+        renderSlot(activeSlotIndex);
+        syncSidebarUI();
+      });
+
+      // Nudge & Center controls (0.5mm increments)
+      nudgeButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const slot = slots[activeSlotIndex];
+          if (!slot.image) return;
+          saveUndoState();
+          const dir = btn.dataset.nudge;
+          const step = 0.5;
+          if (dir === 'left') slot.offsetXMm -= step;
+          if (dir === 'right') slot.offsetXMm += step;
+          if (dir === 'up') slot.offsetYMm -= step;
+          if (dir === 'down') slot.offsetYMm += step;
+          renderSlot(activeSlotIndex);
+          syncSidebarUI();
+        });
+      });
+
+      btnCenterPos.addEventListener('click', () => {
+        const slot = slots[activeSlotIndex];
+        if (!slot.image) return;
+        saveUndoState();
+        slot.offsetXMm = 0;
+        slot.offsetYMm = 0;
+        renderSlot(activeSlotIndex);
+        syncSidebarUI();
+      });
+
+      // Cut border toggle
+      chkCutBorder.addEventListener('change', (e) => {
+        includeCutBorder = e.target.checked;
+        if (includeCutBorder) {
+          a4Sheet.classList.remove('no-cut-border');
+          document.body.classList.remove('hide-cut-border-print');
+        } else {
+          a4Sheet.classList.add('no-cut-border');
+          document.body.classList.add('hide-cut-border-print');
+        }
+      });
+
+      // Toggle Design View vs Print Preview
+      btnTogglePreview.addEventListener('click', () => {
+        isPrintPreview = !isPrintPreview;
+        if (isPrintPreview) {
+          a4Sheet.classList.add('print-preview-mode');
+          labelPreviewMode.textContent = 'Print Preview';
+          btnTogglePreview.classList.add('bg-blue-50', 'border-blue-300', 'text-blue-700');
+        } else {
+          a4Sheet.classList.remove('print-preview-mode');
+          labelPreviewMode.textContent = 'Design View';
+          btnTogglePreview.classList.remove('bg-blue-50', 'border-blue-300', 'text-blue-700');
+        }
+      });
+
+      // Native Browser Print
+      btnBrowserPrint.addEventListener('click', () => {
+        window.print();
+      });
+
+      // --- High-DPI Offscreen Canvas Renderer for Exact 44mm Badge Circle ---
+      function renderBadgeToDataURL(slot) {
+        const canvas = document.createElement('canvas');
+        canvas.width = EXPORT_PX;
+        canvas.height = EXPORT_PX;
+        const ctx = canvas.getContext('2d');
+
+        ctx.clearRect(0, 0, EXPORT_PX, EXPORT_PX);
+
+        const radius = EXPORT_PX / 2;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(radius, radius, radius, 0, Math.PI * 2);
+        ctx.closePath();
+        ctx.clip();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, EXPORT_PX, EXPORT_PX);
+
+        if (slot.image) {
+          const pxPerMm = EXPORT_PX / BADGE_OUTER_MM;
+          const base = getBaseSizeMm(slot);
+
+          const drawW = base.widthMm * pxPerMm;
+          const drawH = base.heightMm * pxPerMm;
+          const panX = slot.offsetXMm * pxPerMm;
+          const panY = slot.offsetYMm * pxPerMm;
+          const rad = (slot.rotation * Math.PI) / 180;
+
+          ctx.translate(radius + panX, radius + panY);
+          ctx.rotate(rad);
+          ctx.scale(slot.scale, slot.scale);
+          ctx.drawImage(slot.image, -drawW / 2, -drawH / 2, drawW, drawH);
+        }
+
+        ctx.restore();
+        return canvas.toDataURL('image/png');
+      }
+
+      // --- Generate True Vector-Dimensioned A4 PDF via jsPDF ---
+      async function exportA4Pdf() {
+        if (!window.jspdf || !window.jspdf.jsPDF) {
+          showToast('PDF library still loading, please try again in a moment.', 'error');
+          return;
+        }
+
+        btnExportPdf.disabled = true;
+        btnExportLabel.textContent = 'Generating PDF...';
+
+        await new Promise((r) => setTimeout(r, 30));
+
+        try {
+          const { jsPDF } = window.jspdf;
+          const pdf = new jsPDF({
+            orientation: 'portrait',
+            unit: 'mm',
+            format: 'a4',
+            compress: true
+          });
+
+          pdf.setFillColor(255, 255, 255);
+          pdf.rect(0, 0, A4_WIDTH_MM, A4_HEIGHT_MM, 'F');
+
+          for (const slot of slots) {
+            if (slot.image) {
+              const badgeDataUrl = renderBadgeToDataURL(slot);
+              pdf.addImage(
+                badgeDataUrl,
+                'PNG',
+                slot.xMm,
+                slot.yMm,
+                BADGE_OUTER_MM,
+                BADGE_OUTER_MM,
+                undefined,
+                'FAST'
+              );
+            }
+
+            if (includeCutBorder || !slot.image) {
+              const centerX = slot.xMm + BADGE_OUTER_MM / 2;
+              const centerY = slot.yMm + BADGE_OUTER_MM / 2;
+              const radiusMm = BADGE_OUTER_MM / 2; // Exact 22mm radius = 44mm diameter
+
+              pdf.setDrawColor(130, 140, 155);
+              pdf.setLineWidth(0.2);
+              pdf.circle(centerX, centerY, radiusMm, 'S');
+            }
+          }
+
+          pdf.save('badges-44mm-24up-A4-sheet.pdf');
+          showToast('Exported A4 PDF with 24 × 44mm badge circles!', 'success');
+        } catch (err) {
+          console.error(err);
+          showToast('Failed to generate PDF. Please check your images and try again.', 'error');
+        } finally {
+          btnExportPdf.disabled = false;
+          btnExportLabel.textContent = 'Export A4 PDF';
+        }
+      }
+
+      btnExportPdf.addEventListener('click', exportA4Pdf);
+
+      // --- Keyboard Shortcuts (Undo + Precision Nudge/Zoom) ---
+      window.addEventListener('keydown', (e) => {
+        if (['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+
+        // Ctrl+Z or Cmd+Z for Undo
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+          e.preventDefault();
+          performUndo();
+          return;
+        }
+
+        const slot = slots[activeSlotIndex];
+        if (!slot || !slot.image) return;
+
+        const step = e.shiftKey ? 2.0 : 0.25;
+        let handled = true;
+
+        switch (e.key) {
+          case 'ArrowLeft':
+            saveUndoState();
+            slot.offsetXMm -= step;
+            break;
+          case 'ArrowRight':
+            saveUndoState();
+            slot.offsetXMm += step;
+            break;
+          case 'ArrowUp':
+            saveUndoState();
+            slot.offsetYMm -= step;
+            break;
+          case 'ArrowDown':
+            saveUndoState();
+            slot.offsetYMm += step;
+            break;
+          case '+':
+          case '=':
+            saveUndoState();
+            slot.scale = Math.min(4.0, slot.scale + 0.05);
+            break;
+          case '-':
+          case '_':
+            saveUndoState();
+            slot.scale = Math.max(0.1, slot.scale - 0.05);
+            break;
+          default:
+            handled = false;
+        }
+
+        if (handled) {
+          e.preventDefault();
+          renderSlot(activeSlotIndex);
+          syncSidebarUI();
+        }
+      });
+
+      // --- Initialize App ---
+      buildA4Slots();
+      buildSlotSelectorPills();
+      selectSlot(0);
+      updateUndoButton();
+      requestAnimationFrame(fitA4SheetToViewport);
+    })();
+  </script>
+</body>
+</html>
